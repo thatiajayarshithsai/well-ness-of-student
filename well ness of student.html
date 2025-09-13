@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Student Wellness Monitor</title>
+<style>
+body {
+  font-family: Arial, sans-serif;
+  margin:0; padding:0;
+  background: linear-gradient(-45deg,#a1c4fd,#c2e9fb,#fbc2eb,#a6c0fe);
+  background-size:400% 400%;
+  animation: gradientShift 12s ease infinite;
+}
+header {
+  background: rgba(255,255,255,0.9);
+  padding: 20px;
+  text-align: center;
+  font-size: 24px;
+  font-weight: bold;
+  color: #4a90e2;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+}
+.container {
+  max-width:700px;
+  margin:auto;
+  background: rgba(255,255,255,0.95);
+  padding:20px;
+  border-radius:15px;
+  margin-top:20px;
+  box-shadow:0 4px 20px rgba(0,0,0,0.2);
+}
+h2{text-align:center;color:#333;}
+input,textarea,button{
+  width:100%; margin:8px 0; padding:10px; border:1px solid #ddd; border-radius:8px;
+}
+button{
+  background:#4a90e2; color:white; border:none; cursor:pointer; transition:0.3s;
+}
+button:hover{ background:#357ABD; transform:scale(1.05);}
+#taskList{list-style:none;padding:0;}
+#taskList li{
+  background:#f4f4f4;margin:5px 0;padding:8px;border-radius:6px;
+  display:flex; justify-content:space-between; align-items:center;
+}
+#taskList li.completed{background:#d4edda; text-decoration:line-through;}
+.points{text-align:center;font-size:18px;font-weight:bold;color:#27ae60;margin-bottom:10px;}
+#rewards{text-align:center;margin:10px 0;}
+.badge{display:inline-block;padding:8px 15px;border-radius:20px;margin:5px;font-size:14px;font-weight:bold;color:white;animation:pop 0.6s ease;}
+.bronze{background:#cd7f32;}
+.silver{background:#c0c0c0;color:#333;}
+.gold{background:#ffd700;color:#333;}
+canvas{margin-top:20px;width:100%;height:250px;border:1px solid #ddd;border-radius:8px;background:#fafafa;}
+#pieTooltip{
+    position:absolute;
+    background:rgba(0,0,0,0.7);
+    color:white;
+    padding:5px 10px;
+    border-radius:5px;
+    display:none;
+    font-size:14px;
+    pointer-events:none;
+}
+@keyframes gradientShift{0%{background-position:0% 50%;}50%{background-position:100% 50%;}100%{background-position:0% 50%;}}
+@keyframes pop{0%{transform:scale(0.5);opacity:0;}100%{transform:scale(1);opacity:1;}}
+</style>
+</head>
+<body>
+
+<header>🌱 Student Wellness Monitor</header>
+<div class="container">
+<div class="points">Your Wellness Points: <span id="points">0</span> 🎁</div>
+<div id="rewards"></div>
+
+<form id="checkinForm">
+<input type="text" id="mood" placeholder="Enter your mood..." required>
+<textarea id="note" placeholder="Write a short note..." rows="3"></textarea>
+<button type="submit">Submit Check-in</button>
+</form>
+
+<h2>Your Entries</h2>
+<div id="history"></div>
+
+<h2>📊 Mood Trend</h2>
+<canvas id="moodChart" width="600" height="250"></canvas>
+
+<h2>📈 Mood Distribution</h2>
+<canvas id="pieChart" width="600" height="250"></canvas>
+<div id="pieTooltip"></div>
+
+<h2>✅ Wellness Tasks</h2>
+<form id="taskForm">
+<input type="text" id="taskInput" placeholder="Enter a new task..." required>
+<button type="submit">Add Task</button>
+</form>
+<ul id="taskList"></ul>
+</div>
+
+<div id="popup"></div>
+<audio id="cheerSound">
+<source src="https://www.soundjay.com/human/cheer-01.mp3" type="audio/mpeg">
+</audio>
+
+<script>
+const form=document.getElementById('checkinForm');
+const history=document.getElementById('history');
+const canvas=document.getElementById('moodChart');
+const ctx=canvas.getContext('2d');
+const pieCanvas=document.getElementById('pieChart');
+const pieCtx=pieCanvas.getContext('2d');
+const pieTooltip = document.getElementById("pieTooltip");
+const taskForm=document.getElementById("taskForm");
+const taskInput=document.getElementById("taskInput");
+const taskList=document.getElementById("taskList");
+const pointsDisplay=document.getElementById("points");
+const rewardsDiv=document.getElementById("rewards");
+const popup=document.getElementById("popup");
+const cheerSound=document.getElementById("cheerSound");
+
+let moodScores=[],labels=[],entries=[],tasks=[],points=0,rewards=[];
+
+// Tooltip
+let tooltip = document.createElement('div');
+tooltip.style.position='absolute';
+tooltip.style.background='rgba(0,0,0,0.7)';
+tooltip.style.color='white';
+tooltip.style.padding='5px 10px';
+tooltip.style.borderRadius='5px';
+tooltip.style.pointerEvents='none';
+tooltip.style.display='none';
+tooltip.style.fontSize='14px';
+document.body.appendChild(tooltip);
+
+function showTooltip(x,y,text){
+  tooltip.style.left=(x+canvas.getBoundingClientRect().left+10)+'px';
+  tooltip.style.top=(y+canvas.getBoundingClientRect().top-25)+'px';
+  tooltip.innerText=text;
+  tooltip.style.display='block';
+}
+function hideTooltip(){tooltip.style.display='none';}
+
+function moodToScore(mood){
+  mood=mood.toLowerCase();
+  if(mood.includes("happy")) return 5;
+  if(mood.includes("calm")) return 4;
+  if(mood.includes("ok")||mood.includes("neutral")) return 3;
+  if(mood.includes("stressed")) return 2;
+  if(mood.includes("sad")) return 1;
+  return 3;
+}
+
+function saveData(){
+  localStorage.setItem("tasks",JSON.stringify(tasks));
+  localStorage.setItem("points",points);
+  localStorage.setItem("rewards",JSON.stringify(rewards));
+  localStorage.setItem("moodScores",JSON.stringify(moodScores));
+  localStorage.setItem("labels",JSON.stringify(labels));
+  localStorage.setItem("entries",JSON.stringify(entries));
+}
+
+function loadData(){
+  tasks=JSON.parse(localStorage.getItem("tasks"))||[];
+  points=parseInt(localStorage.getItem("points"))||0;
+  rewards=JSON.parse(localStorage.getItem("rewards"))||[];
+  moodScores=JSON.parse(localStorage.getItem("moodScores"))||[];
+  labels=JSON.parse(localStorage.getItem("labels"))||[];
+  entries=JSON.parse(localStorage.getItem("entries"))||[];
+
+  taskList.innerHTML="";
+  tasks.forEach((t,i)=>addTaskToDOM(t,i));
+
+  history.innerHTML="";
+  entries.forEach(e=>addEntryToDOM(e,false));
+
+  pointsDisplay.textContent=points;
+  displayRewards();
+  drawChart();
+  drawPieChartAnimated();
+}
+
+form.addEventListener('submit',e=>{
+  e.preventDefault();
+  const mood=document.getElementById('mood').value;
+  const note=document.getElementById('note').value;
+  const time=new Date().toLocaleString([], {hour:"2-digit",minute:"2-digit",hour12:true,month:"short",day:"numeric"});
+  const entry={mood,note,time};
+  entries.push(entry);
+  addEntryToDOM(entry);
+  moodScores.push(moodToScore(mood));
+  labels.push(time);
+  saveData();
+  drawChart();
+  drawPieChartAnimated();
+  form.reset();
+});
+
+function addEntryToDOM(entry){
+  const div=document.createElement("div");
+  div.classList.add("entry");
+  div.innerHTML=`<strong>Mood:</strong> ${entry.mood}<br><em>${entry.note}</em><br><small>${entry.time}</small>`;
+  history.prepend(div);
+}
+
+// Animated Pie Chart
+function drawPieChartAnimated(){
+    pieCtx.clearRect(0,0,pieCanvas.width,pieCanvas.height);
+    const counts={Happy:0,Calm:0,Neutral:0,Stressed:0,Sad:0};
+    entries.forEach(e=>{
+        const m=e.mood.toLowerCase();
+        if(m.includes("happy")) counts.Happy++;
+        else if(m.includes("calm")) counts.Calm++;
+        else if(m.includes("ok")||m.includes("neutral")) counts.Neutral++;
+        else if(m.includes("stressed")) counts.Stressed++;
+        else if(m.includes("sad")) counts.Sad++;
+        else counts.Neutral++;
+    });
+    const total = entries.length||1;
+    const colors={Happy:"#f1c40f",Calm:"#2ecc71",Neutral:"#3498db",Stressed:"#e67e22",Sad:"#e74c3c"};
+    let start=-Math.PI/2;
+    let current=0;
+    function animateSlice(){
+        pieCtx.clearRect(0,0,pieCanvas.width,pieCanvas.height);
+        let tempStart=start;
+        for(let mood in counts){
+            const target=(counts[mood]/total)*2*Math.PI;
+            const angle=Math.min(target,current);
+            pieCtx.beginPath();
+            pieCtx.moveTo(300,125);
+            pieCtx.arc(300,125,100,tempStart,tempStart+angle);
+            pieCtx.closePath();
+            pieCtx.fillStyle=colors[mood];
+            pieCtx.fill();
+            tempStart+=target;
+        }
+        current+=0.05;
+        if(current<Math.PI*2) requestAnimationFrame(animateSlice);
+    }
+    animateSlice();
+}
+
+// Pie hover tooltip
+pieCanvas.addEventListener("mousemove", function(e){
+    const rect = pieCanvas.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+    const dx = mouseX - 300;
+    const dy = mouseY - 125;
+    const distance = Math.sqrt(dx*dx + dy*dy);
+    if(distance > 100){
+        pieTooltip.style.display = "none";
+        return;
+    }
+    let angle = Math.atan2(dy,dx);
+    if(angle < -Math.PI/2) angle += 2*Math.PI;
+    let current=-Math.PI/2;
+    for(let mood in {Happy:0,Calm:0,Neutral:0,Stressed:0,Sad:0}){
+        const count = entries.filter(e=>{
+            const m=e.mood.toLowerCase();
+            if(mood==="Happy") return m.includes("happy");
+            if(mood==="Calm") return m.includes("calm");
+            if(mood==="Neutral") return m.includes("ok")||m.includes("neutral");
+            if(mood==="Stressed") return m.includes("stressed");
+            if(mood==="Sad") return m.includes("sad");
+        }).length;
+        const sliceAngle=(count/(entries.length||1))*2*Math.PI;
+        if(angle>=current && angle<=current+sliceAngle){
+            const percent=((count/(entries.length||1))*100).toFixed(1);
+            pieTooltip.innerText=`${mood}: ${count} (${percent}%)`;
+            pieTooltip.style.left=(e.clientX+10)+"px";
+            pieTooltip.style.top=(e.clientY-25)+"px";
+            pieTooltip.style.display="block";
+            return;
+        }
+        current+=sliceAngle;
+    }
+    pieTooltip.style.display="none";
+});
+pieCanvas.addEventListener("mouseleave",()=>{pieTooltip.style.display="none";});
+
+// Simple Mood Trend Line Chart
+function drawChart(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.beginPath();
+    ctx.moveTo(40,220);
+    ctx.lineTo(40,20);
+    ctx.lineTo(580,20);
+    ctx.strokeStyle="#333"; ctx.stroke();
+    const moodLabels=["Sad","Stressed","Neutral","Calm","Happy"];
+    for(let i=0;i<5;i++){
+        const y=220-i*40;
+        ctx.fillText(`${moodLabels[i]} (${i+1})`,5,y+5);
+        ctx.beginPath();
+        ctx.moveTo(40,y);
+        ctx.lineTo(580,y);
+        ctx.strokeStyle="#ddd";
+        ctx.stroke();
+    }
+    if(moodScores.length>0){
+        ctx.beginPath();
+        ctx.strokeStyle="#4a90e2"; ctx.lineWidth=2;
+        for(let i=0;i<moodScores.length;i++){
+            const x=60+i*60;
+            const y=220-moodScores[i]*40;
+            if(i===0) ctx.moveTo(x,y);
+            else ctx.lineTo(x,y);
+            ctx.fillStyle="#4a90e2";
+            ctx.beginPath();
+            ctx.arc(x,y,5,0,2*Math.PI);
+            ctx.fill();
+        }
+        ctx.stroke();
+    }
+}
+
+window.onload=loadData;
+</script>
+</body>
+</html>
